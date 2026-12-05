@@ -58,6 +58,11 @@ MINESWEEPER_GUIDE = {
         "In reasoning_summary, name the revealed number(s) and cells that prove your move."
     ),
 }
+INSTRUCTION_RULE = (
+    "Follow the instruction's verb: Reveal means click, Flag means right_click. "
+    "Never right_click a cell the instruction asks you to reveal, and when the "
+    "instruction only asks for reveals, do not place flags."
+)
 HISTORY_LIMIT = 5
 HISTORY_NOTE = (
     "Your earlier actions this episode, oldest first. Entries marked invalid were rejected "
@@ -111,7 +116,9 @@ def task_prompt(task: TaskSpec, history: list[StepResult] = ()) -> str:
     History holds only what the model proposed and why a proposal was rejected; the loop
     has already removed grading and execution evidence.
     """
-    guide = MINESWEEPER_GUIDE if task.environment == "minesweeper" else {}
+    minesweeper = task.environment == "minesweeper"
+    guide = MINESWEEPER_GUIDE if minesweeper else {}
+    rule = {"instruction_rule": INSTRUCTION_RULE} if minesweeper else {}
     attempts: list[dict] = []
     for step in history:
         if not (entry := _history_entry(step)):
@@ -129,6 +136,7 @@ def task_prompt(task: TaskSpec, history: list[StepResult] = ()) -> str:
     return json.dumps(
         {
             "instruction": task.instruction,
+            **rule,
             **guide,
             **previous,
             "permitted_actions": {

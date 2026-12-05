@@ -1,4 +1,4 @@
-"""QLoRA fine-tune of a Gemma vision model on data from scripts/generate_sft_data.py.
+"""LoRA fine-tune of a Gemma vision model on data from scripts/generate_sft_data.py.
 
 Runs in the separate training environment (see training/README.md), not the project venv:
 
@@ -64,13 +64,20 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--vision", action="store_true", help="also train vision layers")
+    parser.add_argument(
+        "--batch", type=int, help="per-device batch; accumulation keeps the effective batch at 8"
+    )
     args = parser.parse_args()
 
     # bf16 base with batch 8 on large GPUs, otherwise 4-bit with gradient accumulation
+    # (31B in bf16 on one 80 GB GPU needs --batch 1)
     big_gpu = torch.cuda.get_device_properties(0).total_memory > 40 * 1024**3
-    batch = 8 if big_gpu else 1
+    batch = args.batch or (8 if big_gpu else 1)
     model, processor = FastVisionModel.from_pretrained(
-        args.model, load_in_4bit=not big_gpu, use_gradient_checkpointing="unsloth"
+        args.model,
+        load_in_4bit=not big_gpu,
+        use_gradient_checkpointing="unsloth",
+        device_map="unsloth",
     )
     model = FastVisionModel.get_peft_model(
         model,
