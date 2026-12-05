@@ -1,6 +1,6 @@
 """Solver certificates for the logical templates (T2 and T3).
 
-The selection rules follow docs/benchmark-design.md section 4. Every rule below is
+The selection rules follow the task templates in README.md. Every rule below is
 sound, and every certified target is also checked against ``ExactLabelProvider``,
 which is the provider that grades the episode. A task is certified only when the
 certificate exists, so certified instances always admit a provably correct move.

@@ -10,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOT_FILES = {"pyproject.toml", "README.md", "LICENSE"}
-FOLDERS = {"src", "scripts", "tests", "configs", "requirements", "tasks", "notebooks", "docs"}
+FOLDERS = {"src", "scripts", "configs", "requirements", "tasks", "notebooks"}
 EXTENSIONS = {".py", ".json", ".yaml", ".yml", ".txt", ".md", ".toml", ".ipynb"}
 
 

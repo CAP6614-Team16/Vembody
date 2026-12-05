@@ -14,7 +14,6 @@ from .evaluation.analysis import analyze, summary_markdown
 from .evaluation.base import NullEvaluator
 from .evaluation.harness import ExperimentConfig, run_experiment
 from .evaluation.metrics import aggregate
-from .execution.desktop import DesktopExecutor
 from .execution.dry_run import DryRunExecutor
 from .logging.jsonl import JsonlLogger
 from .loop import AgentLoop
@@ -36,9 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--task", required=True, help="path to a YAML or JSON task")
     run_parser.add_argument("--model", choices=MODEL_NAMES, default="mock")
     run_parser.add_argument("--model-config", help="endpoint profile for http or ui-mate")
-    run_parser.add_argument("--executor", choices=("dry-run", "desktop"), default="dry-run")
     run_parser.add_argument("--log", default="artifacts/episode.jsonl")
-    run_parser.add_argument("--allow-live-actions", action="store_true")
     run_parser.add_argument(
         "--label-provider",
         choices=tuple(LABEL_PROVIDERS),
@@ -111,10 +108,7 @@ def build_loop(args: argparse.Namespace) -> tuple[AgentLoop, TaskSpec]:
     else:
         observations = FileObservationProvider(task.screenshot_path)
         evaluator = NullEvaluator()
-        if args.executor == "dry-run":
-            executor = DryRunExecutor()
-        else:
-            executor = DesktopExecutor(allow_live_actions=args.allow_live_actions)
+        executor = DryRunExecutor()
 
     loop = AgentLoop(
         model=build_model(args.model, task, sandbox, model_config=model_config),

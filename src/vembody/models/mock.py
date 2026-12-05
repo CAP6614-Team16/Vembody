@@ -1,4 +1,4 @@
-"""Deterministic model used for Milestone 1."""
+"""Deterministic model that replays a scripted action list."""
 
 from __future__ import annotations
 

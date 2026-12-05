@@ -9,7 +9,7 @@ from ..results import ExecutionResult
 
 
 class ActionExecutor(Protocol):
-    """Contract implemented by dry-run and live executors."""
+    """Contract implemented by action executors."""
 
     def execute(self, action: Action) -> ExecutionResult:
         """Execute one validated action."""

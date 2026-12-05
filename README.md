@@ -1,85 +1,156 @@
 # Vembody
 
-A local vision-language agent for autonomous computer control through screen perception and keyboard/mouse actions.
+A benchmark and harness for vision-language agents that play Minesweeper from screenshots alone.
+The model sees the game window and a text instruction and replies with one mouse action. The
+harness executes the action, grades it against the private game state and logs everything.
+We evaluate Gemma 4 12B and 31B, stock and LoRA fine-tuned.
 
-## UI-Mate / Kaggle WIP
+## Layout
 
-Teammates: start with the [notebook quick start](notebooks/README.md) for branch checkout, Josh's progress, runtime generation/reuse, experiment controls, and result downloads.
+| Path | Contents |
+|---|---|
+| `src/vembody/` | the package: game, sandbox, agent loop, model adapters, grading, metrics, CLI |
+| `tasks/benchmark/` | the 84 frozen benchmark tasks: `evaluation` (60), `development` (12), `demonstration` (12) |
+| `data/benchmark/pilot/` | reference screenshots of the development and demonstration boards |
+| `configs/models/` | model endpoint profiles (`lmstudio.yaml` stock, `lmstudio-sft.yaml` fine-tuned) |
+| `scripts/` | benchmark generation and checks, fine-tuning data, Kaggle packaging |
+| `training/` | LoRA training and GGUF export |
+| `notebooks/` | Kaggle notebooks for the UI-Mate-9B baseline |
+| `runs/` | raw benchmark runs and training logs (not in Git) |
 
-- [Runtime generator](notebooks/kaggle-build-runtime-t4.ipynb): builds a reusable T4 server cache without model weights or experiments.
-- [Experiment notebook](notebooks/kaggle-ui-mate-q6.ipynb): runs pretrained Q6_K grounding/autonomous checks using that cache.
-- [WIP status](docs/ui-mate-wip.md): finished pieces, measured limitations, and remaining work; runtime/results ZIPs and weights are intentionally outside Git.
+## Setup
 
-## Milestone 1
+Python 3.10 or newer:
 
-Install with Python 3.10 or newer:
+    python -m pip install -r requirements/benchmark-runtime.txt -e ".[analysis]"
 
-    python -m pip install -r requirements/benchmark-runtime.txt -e ".[test]"
+Try it without a model: play the game in a browser (`python -m vembody play`), or replay a
+scripted episode (`python -m vembody run --task tasks/minesweeper-example.yaml`).
 
-Run the safe mock demonstration:
+## The benchmark
 
-    python -m vembody run --task tasks/example.yaml --model mock --executor dry-run
+Twelve task templates in four tiers, each on a fixed starting board:
 
-The mock model proposes deterministic actions, the parser and validator check them, and the dry-run executor records them without controlling the computer.
+| ID | Tier | Instruction | Board | Steps |
+|---|---|---|---|---:|
+| T1-01 | Grounding | Reveal the cell in row C, column 5. | 9x9, 10 mines | 3 |
+| T1-02 | Grounding | Flag the cell in row G, column 2. | 9x9, 10 mines | 3 |
+| T1-03 | Grounding | Reveal the hidden cell directly to the right of the only revealed 3. | 9x9, 10 mines | 3 |
+| T1-04 | Grounding | Reveal the top-right corner cell. | 9x9, 10 mines | 3 |
+| T2-01 | One deduction | Reveal one hidden cell that is guaranteed safe. | 9x9, 10 mines | 3 |
+| T2-02 | One deduction | Flag one hidden cell that is guaranteed to contain a mine. | 9x9, 10 mines | 3 |
+| T2-03 | Two clues combined | Reveal one hidden cell that is guaranteed safe. | 9x9, 10 mines | 3 |
+| T2-04 | Subset deduction | Reveal one hidden cell that is guaranteed safe. | 9x9, 10 mines | 3 |
+| T3-01 | Partial solve | Flag every mine among the hidden cells touching the yellow outlined region. | 9x9, 10 mines | 20 |
+| T3-02 | Partial solve | Make 10 safe reveal moves without losing. | 9x9, 10 mines | 25 |
+| T4-01 | Full game | Reveal every safe cell without revealing a mine. | 5x5, 3 mines | 40 |
+| T4-02 | Full game | Reveal every safe cell without revealing a mine. | 9x9, 10 mines | 120 |
 
-Live desktop execution is not implemented in this milestone.
+How each tier is graded:
 
-For Anant's RTX 5080 endpoint or a hosted vision-model alternative, see [model access](docs/model-access.md); connection profiles are selected with `--model-config`.
-For the selected UI-Mate-9B Q6_K model, start with the [Kaggle pilot](docs/kaggle.md); native actions use `--model ui-mate`.
+- **T1:** succeeds only if the exact requested change is made and no other cell changes.
+- **T2:** decided on the first action that changes the board. That action must be the
+  requested type, and the target must be provable from the starting board. A lucky reveal of a
+  cell that happens to be safe still fails.
+- **T3-01:** flag every outlined mine without flagging a safe cell.
+- **T3-02:** make 10 reveals, each one provably safe when it is made.
+- **T4:** win the game.
 
-## Minesweeper sandbox
+The T2 and T3 starting boards are certified by the solver in `src/vembody/benchmark/certify.py`,
+and are graded with the exact labeller (`--label-provider exact`). That labeller marks each
+hidden cell as provably safe, provably a mine, or undetermined, using only the visible numbers
+and the mine count.
 
-Play the game yourself in a browser (left click reveals, right click flags, the face starts a new game):
+The model gets the instruction, the screenshot and its own last five actions, never the hidden
+board. Stock models must reply in a fixed JSON format (a schema): a copy of the board, a short
+reasoning summary, and one action in normalized coordinates.
 
-    python -m vembody play
+To regenerate the boards, run `python scripts/prepare_benchmark.py`, then
+`python scripts/export_benchmark_assets.py`. To verify them, run
+`python scripts/check_benchmark.py --output artifacts/check`.
 
-Run the mock model on the Minesweeper task (it replays the actions listed in the task file):
+## Running a model
 
-    python -m vembody run --task tasks/minesweeper-example.yaml
+Any OpenAI-compatible vision server works. For example, LM Studio or llama.cpp with thinking
+turned off:
 
-Screenshots for every step are saved next to the log under `screenshots/<run_id>/`.
+    llama-server -m gemma-4-31B-it-Q8_0.gguf --mmproj mmproj-gemma-4-31B-it-BF16.gguf \
+        --port 1234 -c 8192 -ngl 999 --jinja --chat-template-kwargs '{"enable_thinking":false}'
 
-The game (`src/vembody/minesweeper/`) is a normal standalone Minesweeper. The agent harness (`src/vembody/sandbox.py`) only uses the same two things a player has, the window screenshot and pixel mouse clicks. It reads the true game state only to end the episode and grade it.
+Point Vembody at it, then run one split as a named experiment:
 
-## Experiments
+    export VEMBODY_LMSTUDIO_BASE_URL=http://127.0.0.1:1234/v1
+    export VEMBODY_LMSTUDIO_MODEL=gemma-4-31b-stock VEMBODY_LMSTUDIO_API_KEY=local
+    python -m vembody eval --tasks tasks/benchmark/evaluation --split evaluation --model http \
+        --model-config configs/models/lmstudio.yaml --label-provider exact --trials 1 \
+        --name gemma-4-31b-stock-evaluation
+    python -m vembody analyze runs/gemma-4-31b-stock-evaluation --out results/
 
-Install the plotting extra once:
+Use `configs/models/lmstudio-sft.yaml` for the fine-tuned models.
 
-    python -m pip install -r requirements/benchmark-runtime.txt -e ".[test,analysis]"
+The other `--model` choices are:
 
-Run each configuration as a named experiment, then compare them:
+- `mock`: replays the actions listed in the task.
+- `random` and `random-cell`: lower baselines that click at random.
+- `solver`: a reference player that reads the board perfectly.
+- `ui-mate`: the UI-Mate-9B adapter.
 
-    python -m vembody eval --tasks tasks/minesweeper-example.yaml --model random-cell --trials 20 --vary-seeds --name random-cell
-    python -m vembody eval --tasks tasks/minesweeper-example.yaml --model solver --trials 20 --vary-seeds --name solver
-    python -m vembody analyze runs/random-cell runs/solver --out results/
+Each experiment folder in `runs/` holds the following files:
 
-See `docs/evaluation.md` for metric definitions, baselines, and the ablation protocol.
+| File | Contents |
+|---|---|
+| `manifest.json` | config, git commit, command line, task hashes |
+| `episodes.jsonl` | one row of metrics per episode |
+| `logs/<task>/trial_000.jsonl` | every step: raw model reply, parsed action, execution, grading |
+| `screenshots/` | the exact image the model saw at each step |
 
-Benchmark folders use the selected split manifest (`--split development` by default); starts stay frozen across trials, and logical tasks still require their label provider.
+The per-episode metrics are:
 
-    python -m vembody eval --tasks tasks/benchmark/development/t1-01.yaml --model mock --trials 3 --name grounding-smoke
-## Development benchmark
+- `success` and `progress` (the share of safe cells revealed);
+- `mine_hit`, `flags_correct` and `flags_wrong`;
+- invalid, ineffective and off-grid actions;
+- `board_read_accuracy` (how much of the board the model copied correctly);
+- latency and token counts, and `termination_reason`.
 
-The twelve-task development benchmark now has validated resets, task predicates,
-and separate development/demo screenshot assets. Its instances are uncertified;
-logical tasks require a solver provider and evaluation releases remain blocked.
-See [the handoff and coverage table](docs/benchmark-handoff.md),
-[the benchmark design](docs/benchmark-design.md), and
-[the task guide](tasks/benchmark/README.md).
+`analyze` adds 95% Wilson intervals for success and bootstrap intervals for progress.
 
-After installing the pinned image runtime and development tools:
+## Fine-tuning
 
-    python -m pip install -r requirements/benchmark-runtime.txt -e ".[test,lint]"
-    python scripts/check_benchmark.py --output artifacts/benchmark-check-01
+The fine-tunes are bf16 LoRAs (rank 16) on the vision and language layers. Training uses its
+own environment, `.venv-train`; the setup commands are at the top of `training/requirements.txt`.
 
-Use a fresh output directory for each check. Passing this check establishes the
-development infrastructure; its report explicitly records `evaluation_ready: false`.
+1. Generate the training data (about 4 minutes):
+   `python scripts/generate_sft_data.py --episodes 800 --out data/sft`.
+   This plays 800 fresh boards with a solver and excludes the benchmark boards. Each example is
+   a screenshot, an instruction and a target reply. The target copies the board, gives the proof
+   and takes the action. Moves can need one clue, a chain through mines that are already
+   proven, or two clues together. The target always follows the instruction's verb.
+2. Train (one epoch; rerun the same command to resume from the last checkpoint):
+   `.venv-train/bin/python training/train_lora.py --model <models>/gemma-4-12B-it --out runs/lora-12b --vision`.
+   For 31B on one 80 GB GPU, add `--batch 1`. On one H100, 12B takes about 2.4 h and 31B about
+   4.4 h.
+3. Export to GGUF:
+   `.venv-train/bin/python training/export_gguf.py --model <models>/gemma-4-12B-it --adapter runs/lora-12b/adapter --out <models>/gemma-4-12B-it-minesweeper-GGUF`.
+   This writes Q8_0 weights and the vision projector.
 
-Run the automated tests with:
+The training prompts come from `src/vembody/models/prompts.py`, so regenerate the data after
+any prompt change.
 
-    python scripts/run_tests.py
+## UI-Mate-9B on Kaggle
 
-This runs the full pytest suite with a fresh project-local temporary directory
-and no shared pytest cache, avoiding Windows temporary-folder permission conflicts.
-Earlier run directories are deleted first so they stop accumulating; pass
-`--keep-temp` to keep them.
+`--model ui-mate` adapts UI-Mate-9B's native action format to the harness. It is an adapted
+baseline that uses only the current screenshot, not a reproduction of the authors' full-history
+evaluation. The pinned weights and llama.cpp revision are in `configs/kaggle-ui-mate.json`.
+
+To run it on Kaggle:
+
+1. Build the source bundle: `python scripts/package_kaggle.py`, which writes
+   `artifacts/vembody-kaggle.zip`.
+2. Upload the bundle as a private Kaggle dataset.
+3. Run `notebooks/kaggle-build-runtime-t4.ipynb` once to build a reusable llama.cpp runtime,
+   `vembody-runtime-t4.zip`. Use GPU T4 x2 with Internet enabled.
+4. Attach the source bundle and the runtime to `notebooks/kaggle-ui-mate-q6.ipynb` and run all
+   cells.
+
+`MODE` selects grounding checks or autonomous play. The result ZIP holds the summaries, logs
+and screenshots.

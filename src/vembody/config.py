@@ -2,20 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
-
-
-@dataclass(frozen=True)
-class RunConfig:
-    """Settings selected for one command invocation."""
-
-    model: str = "mock"
-    executor: str = "dry-run"
-    log_path: str = "artifacts/episode.jsonl"
 
 
 def load_config(path: str | Path) -> dict[str, Any]:

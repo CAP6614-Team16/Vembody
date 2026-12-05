@@ -2,7 +2,7 @@
 
 Every function here takes plain JSON data, the same shape the JSONL logger writes for an
 ``episode`` record, so metrics can be recomputed from old logs without rerunning anything.
-Definitions are documented in ``docs/evaluation.md``.
+Definitions are documented in README.md.
 """
 
 from __future__ import annotations
