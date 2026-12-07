@@ -20,16 +20,20 @@ We evaluate Gemma 4 12B and 31B, stock and LoRA fine-tuned.
 
 ## Models and checkpoints
 
-No model weights are included. The download links for every model used are in the model
-download file supplied with this submission:
+No model weights are included. The link in `Link_to_Models.txt`, supplied with this
+submission, holds:
 
-- the stock Gemma 4 12B-IT and 31B-IT GGUFs (Q8_0 plus the BF16 vision projector), served for
-  the stock runs;
-- the Gemma 4 12B-IT and 31B-IT Hugging Face weights, used as the base for fine-tuning;
-- the two trained LoRA adapters and their exported GGUFs, served for the fine-tuned runs.
+- `models/lmstudio-community/`: the stock Gemma 4 12B-IT and 31B-IT GGUFs (Q8_0 plus the BF16
+  vision projector), served for the stock runs;
+- `models/vembody/`: the two fine-tuned GGUFs, served for the fine-tuned runs;
+- `runs/lora-12b/adapter` and `runs/lora-31b/adapter`: the trained LoRA adapters;
+- `runs/`: the four evaluation runs behind the results below, and the training logs.
 
-With the adapters you can skip training and go straight to evaluation. To export the GGUFs
-yourself, clone llama.cpp into `.tools/llama.cpp`. `training/export_gguf.py` runs its
+Retraining also needs the base Gemma 4 12B-IT and 31B-IT weights in Hugging Face format, which
+are not in the link. Please download them seperatly.
+
+With the fine-tuned GGUFs you can skip training and export and go straight to evaluation.
+To export an adapter yourself, which also needs the base weights, clone llama.cpp into `.tools/llama.cpp`. `training/export_gguf.py` runs its
 `convert_hf_to_gguf.py` inside `.venv-train`, which already has the packages it needs:
 
     git clone https://github.com/ggml-org/llama.cpp .tools/llama.cpp
