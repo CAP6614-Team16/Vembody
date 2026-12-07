@@ -19,6 +19,14 @@ from vembody.cli import build_loop, build_parser
 from vembody.tasks import load_task_set
 
 
+def _git(*args: str) -> str | None:
+    try:
+        result = subprocess.run(["git", *args], capture_output=True, text=True)
+    except FileNotFoundError:
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
 def check(root: Path, assets: Path, output: Path) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     paths = [
@@ -120,17 +128,13 @@ def check(root: Path, assets: Path, output: Path) -> dict:
                     raise ValueError("Premature-finish negative control must fail")
                 row["integration"] = "premature_finish_negative_control_passed"
         rows.append(row)
-    revision = subprocess.run(
-        ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
-    ).stdout.strip()
-    dirty = subprocess.run(
-        ["git", "status", "--porcelain"], check=True, capture_output=True, text=True
-    ).stdout.strip()
+    revision = _git("rev-parse", "HEAD")  # None outside a git checkout, e.g. an unzipped copy
+    dirty = _git("status", "--porcelain")
     report = {
         "status": "infrastructure_passed_certification_pending",
         "evaluation_ready": False,
         "code_revision": revision,
-        "working_tree_dirty": bool(dirty),
+        "working_tree_dirty": None if revision is None else bool(dirty),
         "instances": len(rows),
         "grounding_replays": sum(r["integration"] == "grounding_reference_passed" for r in rows),
         "logical_provider_gates": sum(
