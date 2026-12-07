@@ -18,6 +18,22 @@ We evaluate Gemma 4 12B and 31B, stock and LoRA fine-tuned.
 | `notebooks/` | Kaggle notebooks for the UI-Mate-9B baseline |
 | `runs/` | raw benchmark runs and training logs (not in Git) |
 
+## Models and checkpoints
+
+No model weights are included. The download links for every model used are in the model
+download file supplied with this submission:
+
+- the stock Gemma 4 12B-IT and 31B-IT GGUFs (Q8_0 plus the BF16 vision projector), served for
+  the stock runs;
+- the Gemma 4 12B-IT and 31B-IT Hugging Face weights, used as the base for fine-tuning;
+- the two trained LoRA adapters and their exported GGUFs, served for the fine-tuned runs.
+
+With the adapters you can skip training and go straight to evaluation. To export the GGUFs
+yourself, clone llama.cpp into `.tools/llama.cpp`. `training/export_gguf.py` runs its
+`convert_hf_to_gguf.py` inside `.venv-train`, which already has the packages it needs:
+
+    git clone https://github.com/ggml-org/llama.cpp .tools/llama.cpp
+
 ## Setup
 
 Python 3.10 or newer:
@@ -135,6 +151,22 @@ own environment, `.venv-train`; the setup commands are at the top of `training/r
 
 The training prompts come from `src/vembody/models/prompts.py`, so regenerate the data after
 any prompt change.
+
+### Final configuration and seeds
+
+| Setting | Value |
+|---|---|
+| Training data | 800 episodes, seeds offset by 100,000 from the benchmark generator; 10% held out by seed for validation; 11,199 train / 1,271 validation examples |
+| LoRA | bf16 base, rank 16, alpha 16, dropout 0, attention and MLP modules |
+| Optimizer | 8-bit AdamW, learning rate 2e-4, cosine schedule, 5% warmup, weight decay 0 |
+| Batch | effective 8 (12B: 8 x 1; 31B: `--batch 1`, 1 x 8 accumulation) |
+| Length and epochs | max 4,096 tokens, 1 epoch (1,400 steps), final adapter used |
+| Seeds | training seed 0, LoRA init seed 0, evaluation base seed 0 with one trial |
+| Serving | llama.cpp, Q8_0 with BF16 projector, thinking off, context 8,192, temperature 0, top-p 0.95, 180 s per call |
+| Stock vs fine-tuned | `lmstudio.yaml`: JSON schema, full image, 4,096 reply tokens; `lmstudio-sft.yaml`: no schema, 280 image soft tokens, 2,048 reply tokens |
+
+These defaults are built into `train_lora.py`, `generate_sft_data.py` and the two model configs,
+so the commands above reproduce them. Final validation loss was 0.0127 (12B) and 0.0110 (31B).
 
 ## UI-Mate-9B on Kaggle
 
